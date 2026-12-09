@@ -472,6 +472,13 @@
       -webkit-overflow-scrolling: touch;
     }
 
+    .sheets-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+    }
+
     .sheet-scaler {
       position: relative;
       width: 210mm;
@@ -492,6 +499,31 @@
       overflow: hidden;
       transform-origin: top left;
       transition: transform 0.15s ease;
+    }
+
+    .tb-page-count {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 7px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--brand-orange-bright);
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .page-number-badge {
+      position: absolute;
+      bottom: 18.5mm;
+      right: 16mm;
+      font-size: 7.5pt;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      color: #6b7a90;
+      z-index: 6;
+      pointer-events: none;
+      user-select: none;
+      display: none;
     }
 
     /* Decorative Aarambh Grow Corner & Frame Layer */
@@ -613,12 +645,12 @@
       top: 51mm;
       left: 16mm;
       right: 16mm;
-      bottom: 24mm;
+      bottom: 24.5mm;
       outline: none;
       font-size: 10.2pt;
       line-height: 1.65;
       color: #172840;
-      overflow-y: auto;
+      overflow: hidden;
       z-index: 6;
       font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
       -webkit-user-select: text;
@@ -904,11 +936,23 @@
         overflow: visible !important;
       }
 
+      .sheets-stack {
+        display: block !important;
+        gap: 0 !important;
+      }
+
       .sheet-scaler {
         position: static !important;
         width: 210mm !important;
         height: 297mm !important;
         transform: none !important;
+        page-break-after: always !important;
+        break-after: page !important;
+      }
+
+      .sheet-scaler:last-child {
+        page-break-after: auto !important;
+        break-after: auto !important;
       }
 
       .sheet {
@@ -922,7 +966,6 @@
         box-shadow: none !important;
         margin: 0 !important;
         page-break-inside: avoid !important;
-        page-break-after: avoid !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
@@ -1082,6 +1125,13 @@
           </button>
         </div>
 
+        <!-- Page Controls (Multi-Page Support: 2nd, 3rd+ Pages) -->
+        <div class="btn-group">
+          <button class="tb-btn" onmousedown="event.preventDefault()" onclick="addPage(true)" title="Add New Letterhead Page (Page 2, 3...)">+ Page</button>
+          <span class="tb-page-count" id="page-count-badge" title="Total Letterhead Pages">1 Pg</span>
+          <button class="tb-btn" onmousedown="event.preventDefault()" onclick="removeLastPage()" title="Remove Last Page">− Page</button>
+        </div>
+
         <!-- Templates / Clear -->
         <div class="btn-group">
           <button class="tb-btn" onmousedown="event.preventDefault()" onclick="loadSampleLetter()" title="Load Formatted Sample Letter">Sample</button>
@@ -1093,8 +1143,9 @@
 
   <!-- Sheet Container with Responsive Viewport Scaler -->
   <main class="sheet-wrapper" id="sheet-wrapper">
-    <div class="sheet-scaler" id="sheet-scaler">
-      <div class="sheet" id="letterhead-sheet">
+    <div class="sheets-stack" id="sheets-stack">
+      <div class="sheet-scaler" id="sheet-scaler">
+        <div class="sheet" id="letterhead-sheet" data-page="1">
 
         <!-- AARAMBH GROW TOP CREST & SWEEPING BOTTOM WAVE (PRESERVING BRAND THEME) -->
         <svg class="sheet-decor" viewBox="0 0 210 297" preserveAspectRatio="none" aria-hidden="true">
@@ -1149,7 +1200,9 @@
         <section class="letter-body" id="letter-content" contenteditable="true" spellcheck="true" aria-label="Editable letter content"></section>
 
         <!-- Clean Wave-Only Footer Format (Matches Reference Layout) -->
+        <div class="page-number-badge" aria-hidden="true">Page 1 of 1</div>
 
+        </div>
       </div>
     </div>
   </main>
@@ -1162,16 +1215,40 @@
   </div>
 
   <script>
-    // Keep track of cursor position in contenteditable
+    // Keep track of active page body and cursor position in contenteditable
     let lastRange = null;
+    let activeLetterBody = null;
+    let isPaginating = false;
+    let pageTemplate = null;
+
+    function getAllBodies() {
+      return Array.from(document.querySelectorAll('#sheets-stack .letter-body'));
+    }
+
+    function getPageIndex(body) {
+      return getAllBodies().indexOf(body);
+    }
+
+    function getActiveLetterBody() {
+      if (activeLetterBody && document.body.contains(activeLetterBody)) {
+        return activeLetterBody;
+      }
+      const bodies = getAllBodies();
+      activeLetterBody = bodies[0] || null;
+      return activeLetterBody;
+    }
 
     function recordSelection() {
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0) {
         const range = sel.getRangeAt(0);
-        const container = document.getElementById('letter-content');
-        if (container && container.contains(range.commonAncestorContainer)) {
-          lastRange = range.cloneRange();
+        const bodies = getAllBodies();
+        for (const container of bodies) {
+          if (container.contains(range.commonAncestorContainer)) {
+            activeLetterBody = container;
+            lastRange = range.cloneRange();
+            return;
+          }
         }
       }
     }
@@ -1182,7 +1259,14 @@
 
     // Format text
     function formatDoc(cmd, value = null) {
-      document.getElementById('letter-content').focus();
+      const body = getActiveLetterBody();
+      if (!body) return;
+      body.focus();
+      if (lastRange && body.contains(lastRange.commonAncestorContainer)) {
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(lastRange);
+      }
       document.execCommand(cmd, false, value);
       recordSelection();
     }
@@ -1233,7 +1317,7 @@
     // Apply Date to Document
     function applyDateToDocument(dateString) {
       const dateEl = document.getElementById('doc-date');
-      const letterBody = document.getElementById('letter-content');
+      const letterBody = getActiveLetterBody();
 
       if (dateEl) {
         dateEl.textContent = dateString;
@@ -1242,8 +1326,9 @@
         return;
       }
 
+      if (!letterBody) return;
       letterBody.focus();
-      if (lastRange) {
+      if (lastRange && letterBody.contains(lastRange.commonAncestorContainer)) {
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(lastRange);
@@ -1256,6 +1341,7 @@
         if (newEl) flashElement(newEl);
         showToast('Date added: ' + dateString);
       }
+      checkAndPaginate(Math.max(0, getPageIndex(letterBody)));
     }
 
     function setTodayDate() {
@@ -1425,10 +1511,11 @@
       }
       tableHtml += '</tbody></table><p class="letter-paragraph"><br></p>';
 
-      const letterBody = document.getElementById('letter-content');
+      const letterBody = getActiveLetterBody();
+      if (!letterBody) return;
       letterBody.focus();
 
-      if (lastRange) {
+      if (lastRange && letterBody.contains(lastRange.commonAncestorContainer)) {
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(lastRange);
@@ -1436,6 +1523,7 @@
       document.execCommand('insertHTML', false, tableHtml);
       recordSelection();
       showToast(`${rows} × ${cols} Table inserted`);
+      checkAndPaginate(Math.max(0, getPageIndex(letterBody)));
     }
 
     function promptCustomTable() {
@@ -1455,7 +1543,7 @@
       if (!sel || sel.rangeCount === 0) return null;
       let node = sel.getRangeAt(0).startContainer;
       while (node && node.nodeName !== 'TD' && node.nodeName !== 'TH') {
-        if (node.id === 'letter-content') return null;
+        if (node.classList && node.classList.contains('letter-body')) return null;
         node = node.parentNode;
       }
       return node;
@@ -1487,6 +1575,8 @@
         newCell.innerHTML = 'New item';
       }
       showToast('Row added below');
+      const body = table.closest('.letter-body');
+      if (body) checkAndPaginate(Math.max(0, getPageIndex(body)));
     }
 
     function addTableCol() {
@@ -1582,39 +1672,371 @@
       }
     }
 
-    // Watermark cycle
+    // Watermark cycle (applies across all pages)
     let wmState = 0;
+    function getWatermarkOpacity() {
+      return wmState === 0 ? '0.08' : (wmState === 1 ? '0.16' : '0');
+    }
+
     function cycleWatermark() {
-      const wm = document.getElementById('watermark');
+      const wms = document.querySelectorAll('.watermark-container');
       const btn = document.getElementById('wm-toggle-btn');
       wmState = (wmState + 1) % 3;
+      const op = getWatermarkOpacity();
+      wms.forEach(wm => { wm.style.opacity = op; });
       if (wmState === 0) {
-        wm.style.opacity = '0.08';
         btn.classList.remove('active-accent');
         showToast('Watermark: Normal (0.08)');
       } else if (wmState === 1) {
-        wm.style.opacity = '0.16';
         btn.classList.add('active-accent');
         showToast('Watermark: Vivid (0.16)');
       } else {
-        wm.style.opacity = '0';
         btn.classList.remove('active-accent');
         showToast('Watermark: Hidden (Off)');
       }
     }
 
+    /* ====================================================
+       MULTI-PAGE LETTERHEAD ENGINE (NO INTERNAL SCROLLING)
+       ==================================================== */
+    function initPageTemplate() {
+      if (pageTemplate) return;
+      const firstScaler = document.querySelector('#sheets-stack .sheet-scaler');
+      if (!firstScaler) return;
+      pageTemplate = firstScaler.cloneNode(true);
+      pageTemplate.removeAttribute('id');
+      const sheet = pageTemplate.querySelector('.sheet');
+      if (sheet) sheet.removeAttribute('id');
+      const wm = pageTemplate.querySelector('.watermark-container');
+      if (wm) wm.removeAttribute('id');
+      const body = pageTemplate.querySelector('.letter-body');
+      if (body) {
+        body.removeAttribute('id');
+        body.innerHTML = '';
+      }
+    }
+
+    function updatePageNumbers() {
+      const sheets = document.querySelectorAll('#sheets-stack .sheet');
+      const total = sheets.length;
+      const countBadge = document.getElementById('page-count-badge');
+      if (countBadge) {
+        countBadge.textContent = total === 1 ? '1 Pg' : `${total} Pgs`;
+      }
+      sheets.forEach((sheet, idx) => {
+        sheet.setAttribute('data-page', String(idx + 1));
+        const badge = sheet.querySelector('.page-number-badge');
+        if (badge) {
+          badge.textContent = `Page ${idx + 1} of ${total}`;
+          badge.style.display = total > 1 ? 'block' : 'none';
+        }
+      });
+    }
+
+    function placeCaretAtEnd(el) {
+      if (!el) return;
+      const parentEl = el.nodeType === Node.TEXT_NODE ? el.parentElement : el;
+      const hostBody = parentEl && parentEl.classList && parentEl.classList.contains('letter-body')
+        ? parentEl
+        : (parentEl ? parentEl.closest('.letter-body') : null);
+      if (hostBody) {
+        hostBody.focus();
+        activeLetterBody = hostBody;
+      }
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      recordSelection();
+    }
+
+    function addPage(focusAndScroll = true) {
+      initPageTemplate();
+      if (!pageTemplate) return null;
+      const stack = document.getElementById('sheets-stack');
+      const newScaler = pageTemplate.cloneNode(true);
+      const wm = newScaler.querySelector('.watermark-container');
+      if (wm) wm.style.opacity = getWatermarkOpacity();
+      const newBody = newScaler.querySelector('.letter-body');
+      if (newBody) newBody.innerHTML = '';
+
+      stack.appendChild(newScaler);
+      attachScalerTouchZoom(newScaler);
+      if (newBody) attachBodyEvents(newBody);
+
+      updatePageNumbers();
+      updateSheetScale();
+
+      const total = getAllBodies().length;
+      if (focusAndScroll && newBody) {
+        newScaler.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        newBody.focus();
+        activeLetterBody = newBody;
+        showToast(`Page ${total} added`);
+      }
+      return newBody;
+    }
+
+    function removeLastPage() {
+      const scalers = document.querySelectorAll('#sheets-stack .sheet-scaler');
+      if (scalers.length <= 1) {
+        showToast('At least 1 letterhead page is required.');
+        return;
+      }
+      const lastScaler = scalers[scalers.length - 1];
+      const lastBody = lastScaler.querySelector('.letter-body');
+      const hasContent = lastBody && (lastBody.textContent.trim() !== '' || lastBody.querySelector('table'));
+      if (hasContent && !confirm(`Remove Page ${scalers.length} and its content?`)) {
+        return;
+      }
+      lastScaler.remove();
+      const bodies = getAllBodies();
+      activeLetterBody = bodies[bodies.length - 1] || null;
+      if (activeLetterBody) placeCaretAtEnd(activeLetterBody);
+      updatePageNumbers();
+      updateSheetScale();
+      showToast(`Removed Page ${scalers.length}`);
+    }
+
+    function resetToSinglePage() {
+      const scalers = Array.from(document.querySelectorAll('#sheets-stack .sheet-scaler'));
+      for (let i = 1; i < scalers.length; i++) {
+        scalers[i].remove();
+      }
+      const firstBody = getAllBodies()[0];
+      if (firstBody) {
+        firstBody.innerHTML = '';
+        activeLetterBody = firstBody;
+      }
+      lastRange = null;
+      updatePageNumbers();
+      updateSheetScale();
+    }
+
+    function splitOverflowTextNode(body, textNode, nextBody, wasSelectionInside) {
+      const fullText = textNode.nodeValue || '';
+      const words = fullText.split(/(\s+)/);
+      if (words.length <= 1) return false;
+
+      let low = 1;
+      let high = words.length - 1;
+      let best = 0;
+
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        textNode.nodeValue = words.slice(0, mid).join('');
+        if (body.scrollHeight <= body.clientHeight + 1) {
+          best = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+
+      if (best === 0) {
+        textNode.nodeValue = fullText;
+        return false;
+      }
+
+      const head = words.slice(0, best).join('').replace(/\s+$/, '');
+      const tail = words.slice(best).join('').replace(/^\s+/, '');
+      textNode.nodeValue = head;
+
+      if (tail) {
+        const tailNode = document.createTextNode(tail);
+        nextBody.insertBefore(tailNode, nextBody.firstChild);
+        if (wasSelectionInside) {
+          placeCaretAtEnd(tailNode);
+        }
+      }
+      return true;
+    }
+
+    function splitOverflowElement(body, el, nextBody, wasSelectionInside) {
+      // Unwrap/split child nodes first if element has multiple children
+      if (el.tagName !== 'TABLE' && el.childNodes.length > 1) {
+        const movedChild = el.lastChild;
+        el.removeChild(movedChild);
+        let wrapper = nextBody.firstChild;
+        if (!wrapper || wrapper.nodeType !== Node.ELEMENT_NODE || wrapper.tagName !== el.tagName || wrapper.className !== el.className) {
+          wrapper = el.cloneNode(false);
+          nextBody.insertBefore(wrapper, nextBody.firstChild);
+        }
+        wrapper.insertBefore(movedChild, wrapper.firstChild);
+        if (wasSelectionInside) placeCaretAtEnd(wrapper);
+        return true;
+      }
+
+      // Single text node inside a block element
+      if (el.tagName !== 'TABLE' && el.childNodes.length === 1 && el.firstChild.nodeType === Node.TEXT_NODE) {
+        const textNode = el.firstChild;
+        const fullText = textNode.nodeValue || '';
+        const words = fullText.split(/(\s+)/);
+        if (words.length <= 1) return false;
+
+        let low = 1;
+        let high = words.length - 1;
+        let best = 0;
+        while (low <= high) {
+          const mid = Math.floor((low + high) / 2);
+          textNode.nodeValue = words.slice(0, mid).join('');
+          if (body.scrollHeight <= body.clientHeight + 1) {
+            best = mid;
+            low = mid + 1;
+          } else {
+            high = mid - 1;
+          }
+        }
+        if (best === 0) {
+          textNode.nodeValue = fullText;
+          return false;
+        }
+        const head = words.slice(0, best).join('').replace(/\s+$/, '');
+        const tail = words.slice(best).join('').replace(/^\s+/, '');
+        textNode.nodeValue = head;
+
+        if (tail) {
+          const clonedEl = el.cloneNode(false);
+          clonedEl.textContent = tail;
+          nextBody.insertBefore(clonedEl, nextBody.firstChild);
+          if (wasSelectionInside) placeCaretAtEnd(clonedEl);
+        }
+        return true;
+      }
+      return false;
+    }
+
+    function checkAndPaginate(startIdx = 0) {
+      if (isPaginating) return;
+      isPaginating = true;
+      try {
+        let idx = startIdx;
+        let safety = 0;
+        let createdPageNotice = null;
+
+        while (idx < getAllBodies().length && safety < 250) {
+          const bodies = getAllBodies();
+          const body = bodies[idx];
+          if (!body) break;
+
+          if (body.scrollHeight > body.clientHeight + 2) {
+            let nextBody = bodies[idx + 1];
+            if (!nextBody) {
+              nextBody = addPage(false);
+              if (!nextBody) break;
+              createdPageNotice = idx + 2;
+            }
+
+            const sel = window.getSelection();
+            const anchorNode = (sel && sel.rangeCount > 0) ? sel.anchorNode : null;
+            const lastNode = body.lastChild;
+            if (!lastNode) break;
+
+            const caretInLast = !!(anchorNode && (lastNode === anchorNode || lastNode.contains(anchorNode)));
+
+            if (body.childNodes.length > 1) {
+              nextBody.insertBefore(lastNode, nextBody.firstChild);
+              if (caretInLast) {
+                if (lastNode.nodeType === Node.TEXT_NODE) {
+                  nextBody.focus();
+                  const range = document.createRange();
+                  range.selectNodeContents(lastNode);
+                  range.collapse(false);
+                  sel.removeAllRanges();
+                  sel.addRange(range);
+                  activeLetterBody = nextBody;
+                } else {
+                  placeCaretAtEnd(lastNode);
+                  activeLetterBody = nextBody;
+                }
+              }
+            } else {
+              let splitOk = false;
+              if (lastNode.nodeType === Node.TEXT_NODE) {
+                splitOk = splitOverflowTextNode(body, lastNode, nextBody, caretInLast);
+              } else if (lastNode.nodeType === Node.ELEMENT_NODE) {
+                splitOk = splitOverflowElement(body, lastNode, nextBody, caretInLast);
+              }
+              if (!splitOk) break;
+            }
+            safety++;
+          } else {
+            idx++;
+          }
+        }
+
+        if (createdPageNotice) {
+          showToast(`Continued onto Page ${createdPageNotice}`);
+        }
+      } finally {
+        isPaginating = false;
+      }
+    }
+
+    function attachBodyEvents(body) {
+      if (!body || body.dataset.eventsAttached) return;
+      body.dataset.eventsAttached = '1';
+
+      body.addEventListener('focus', () => {
+        activeLetterBody = body;
+        recordSelection();
+      });
+
+      body.addEventListener('input', () => {
+        if (isPaginating) return;
+        const idx = getPageIndex(body);
+        if (idx >= 0) {
+          requestAnimationFrame(() => checkAndPaginate(idx));
+        }
+      });
+
+      body.addEventListener('paste', () => {
+        const idx = getPageIndex(body);
+        setTimeout(() => {
+          if (idx >= 0) checkAndPaginate(idx);
+        }, 0);
+      });
+
+      body.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace') {
+          const idx = getPageIndex(body);
+          const isEmpty = body.textContent.trim() === '' && !body.querySelector('table');
+          if (idx > 0 && isEmpty) {
+            const scalers = document.querySelectorAll('#sheets-stack .sheet-scaler');
+            if (idx === scalers.length - 1) {
+              e.preventDefault();
+              scalers[idx].remove();
+              const prevBody = getAllBodies()[idx - 1];
+              if (prevBody) {
+                activeLetterBody = prevBody;
+                placeCaretAtEnd(prevBody);
+              }
+              updatePageNumbers();
+              updateSheetScale();
+              showToast(`Returned to Page ${idx}`);
+            }
+          }
+        }
+      });
+    }
+
     // Clear
     function clearContent() {
-      if (confirm('Clear letterhead to blank paper?')) {
-        document.getElementById('letter-content').innerHTML = '';
+      if (confirm('Clear letterhead to blank 1-page paper?')) {
+        resetToSinglePage();
         showToast('Sheet cleared to blank paper');
       }
     }
 
     // Load Sample Letter
     function loadSampleLetter() {
+      resetToSinglePage();
       const todayStr = formatDateObj(new Date());
-      document.getElementById('letter-content').innerHTML = `
+      const firstBody = getAllBodies()[0];
+      if (!firstBody) return;
+      firstBody.innerHTML = `
         <div class="letter-meta">
           <div><strong>Ref:</strong> AGG/2026-27/0142</div>
           <div>
@@ -1657,6 +2079,7 @@
           <div style="margin-top: 1mm; font-size: 9.5pt; color: #555;">Authorized Signatory</div>
         </div>
       `;
+      checkAndPaginate(0);
       showToast('Sample letter loaded');
     }
 
@@ -1686,9 +2109,8 @@
     }
 
     function updateSheetScale() {
-      const scaler = document.getElementById('sheet-scaler');
-      const sheet = document.getElementById('letterhead-sheet');
-      if (!scaler || !sheet) return;
+      const scalers = document.querySelectorAll('#sheets-stack .sheet-scaler');
+      if (!scalers.length) return;
 
       const viewportWidth = window.innerWidth;
       const isMobile = viewportWidth <= 860;
@@ -1711,9 +2133,14 @@
 
       targetScale = Math.max(0.25, Math.min(2.5, targetScale));
 
-      scaler.style.width = Math.round(baseA4.width * targetScale) + 'px';
-      scaler.style.height = Math.round(baseA4.height * targetScale) + 'px';
-      sheet.style.transform = `scale(${targetScale})`;
+      scalers.forEach(scaler => {
+        const sheet = scaler.querySelector('.sheet');
+        scaler.style.width = Math.round(baseA4.width * targetScale) + 'px';
+        scaler.style.height = Math.round(baseA4.height * targetScale) + 'px';
+        if (sheet) {
+          sheet.style.transform = `scale(${targetScale})`;
+        }
+      });
 
       const pct = Math.round(targetScale * 100);
       const zoomLabel = document.getElementById('zoom-label');
@@ -1737,7 +2164,10 @@
     }
 
     function zoomStep(delta) {
-      let currentVal = currentZoomMode === 'fit' ? (parseFloat(document.getElementById('sheet-scaler').style.width) / baseA4.width) : customScaleValue;
+      const firstScaler = document.querySelector('#sheets-stack .sheet-scaler');
+      let currentVal = currentZoomMode === 'fit' && firstScaler
+        ? (parseFloat(firstScaler.style.width) / baseA4.width)
+        : customScaleValue;
       currentVal = Math.round((currentVal + delta) * 10) / 10;
       currentVal = Math.max(0.3, Math.min(2.0, currentVal));
       customScaleValue = currentVal;
@@ -1747,10 +2177,11 @@
     }
 
     let lastTapTime = 0;
-    const sheetScalerEl = document.getElementById('sheet-scaler');
-    if (sheetScalerEl) {
-      sheetScalerEl.addEventListener('touchend', function(e) {
-        if (e.target.closest('#letter-content') && e.target.closest('#letter-content').contains(e.target) && e.target !== sheetScalerEl) {
+    function attachScalerTouchZoom(scalerEl) {
+      if (!scalerEl || scalerEl.dataset.touchAttached) return;
+      scalerEl.dataset.touchAttached = '1';
+      scalerEl.addEventListener('touchend', function(e) {
+        if (e.target.closest('.letter-body')) {
           return;
         }
         const now = new Date().getTime();
@@ -1763,10 +2194,16 @@
       });
     }
 
-    window.addEventListener('DOMContentLoaded', () => {
+    function initializeLetterhead() {
+      initPageTemplate();
+      getAllBodies().forEach(attachBodyEvents);
+      document.querySelectorAll('#sheets-stack .sheet-scaler').forEach(attachScalerTouchZoom);
+      updatePageNumbers();
       measureA4Dimensions();
       updateSheetScale();
-    });
+    }
+
+    window.addEventListener('DOMContentLoaded', initializeLetterhead);
     window.addEventListener('resize', updateSheetScale);
     window.addEventListener('orientationchange', () => {
       setTimeout(() => {
@@ -1775,8 +2212,7 @@
       }, 100);
     });
 
-    measureA4Dimensions();
-    updateSheetScale();
+    initializeLetterhead();
   </script>
 </body>
 </html>
